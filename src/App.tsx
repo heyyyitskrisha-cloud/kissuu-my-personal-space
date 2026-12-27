@@ -87,6 +87,13 @@ function KissuuShell() {
   const [authError, setAuthError] = useState('');
   const [verifyMsg, setVerifyMsg] = useState('');
   const [verifyBusy, setVerifyBusy] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = window.setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [resendCooldown]);
 
   const [page, setPage] = useState<NavPage>('dashboard');
   const [pageAction, setPageAction] = useState<string | undefined>(undefined);
@@ -220,14 +227,23 @@ function KissuuShell() {
   };
 
   const handleResendVerification = async () => {
-    if (!auth.currentUser) return;
+    if (!auth.currentUser || resendCooldown > 0) return;
     setVerifyBusy(true);
     setVerifyMsg('');
     try {
       await sendEmailVerification(auth.currentUser);
-      setVerifyMsg('Verification email sent! Please check your inbox and spam folder.');
+      setResendCooldown(60);
+      setVerifyMsg('Verification email sent! Please check your Inbox, Spam, or Promotions folder.');
     } catch (err) {
-      setVerifyMsg(err instanceof Error ? err.message : 'Could not resend verification email right now.');
+      const code = typeof err === 'object' && err && 'code' in err ? String((err as { code: unknown }).code) : '';
+      if (code === 'auth/too-many-requests') {
+        setResendCooldown(60);
+        setVerifyMsg(
+          'Too many email requests sent too quickly. Please check your Spam/Promotions folder for the first email, wait a few minutes, or sign out and use Continue with Google.'
+        );
+      } else {
+        setVerifyMsg(err instanceof Error ? err.message : 'Could not resend verification email right now.');
+      }
     } finally {
       setVerifyBusy(false);
     }
@@ -297,12 +313,15 @@ function KissuuShell() {
             </button>
             <button
               type="button"
-              disabled={verifyBusy}
+              disabled={verifyBusy || resendCooldown > 0}
               onClick={handleResendVerification}
               className="w-full kissuu-btn-secondary py-2.5 px-4 rounded-xl text-xs font-medium disabled:opacity-60"
             >
-              Resend Verification Email
+              {resendCooldown > 0 ? `Resend available in ${resendCooldown}s` : 'Resend Verification Email'}
             </button>
+            <p className="text-[11px] text-[var(--text-muted)] pt-1">
+              Tip: Check your Spam/Promotions folder, or sign out and tap <strong>Continue with Google</strong> for instant verification.
+            </p>
             <button
               type="button"
               onClick={handleLogout}
