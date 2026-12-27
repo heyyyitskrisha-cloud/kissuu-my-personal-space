@@ -4,6 +4,8 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
+import { getApp, getApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { z } from 'zod';
 import { generateKissuuReply, generateStructuredDiary } from './server/ai.ts';
 import {
@@ -20,9 +22,19 @@ import {
 
 dotenv.config();
 
+const firebaseConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+const firebaseAppletConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8')) as {
+  projectId: string;
+};
+const adminApp = getApps().length
+  ? getApp()
+  : initializeAdminApp({ projectId: firebaseAppletConfig.projectId });
+const adminAuth = getAdminAuth(adminApp);
+
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const COOKIE_NAME = 'kissuu_session';
+const CLOUD_COOKIE_NAME = 'kissuu_cloud_session';
 const SESSION_DAYS = 30;
 
 app.set('trust proxy', 1);
@@ -104,6 +116,8 @@ function moveToRecycleBin(
 interface AuthedRequest extends Request {
   user?: AuthUser;
   sessionTokenHash?: string;
+  firebaseUid?: string;
+  firebaseEmail?: string;
 }
 
 const DAILY_QUOTES = [
@@ -153,6 +167,92 @@ function clearSessionCookie(req: Request, res: Response): void {
     parts.push('SameSite=Lax');
   }
   res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function setCloudSessionCookie(req: Request, res: Response, token: string): void {
+  const maxAge = SESSION_DAYS * 24 * 60 * 60;
+  const parts = [`${CLOUD_COOKIE_NAME}=${encodeURIComponent(token)}`, `Path=/`, `HttpOnly`, `Max-Age=${maxAge}`];
+  if (isHttpsRequest(req)) {
+    parts.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearCloudSessionCookie(req: Request, res: Response): void {
+  const parts = [`${CLOUD_COOKIE_NAME}=`, `Path=/`, `HttpOnly`, `Max-Age=0`];
+  if (isHttpsRequest(req)) {
+    parts.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+async function requireFirebaseAuth(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    return;
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) {
+    res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    return;
+  }
+  try {
+    const decoded = await adminAuth.verifyIdToken(idToken);
+    if (!decoded.email_verified) {
+      res.status(403).json({ error: 'Please verify your email address first.' });
+      return;
+    }
+    req.firebaseUid = decoded.uid;
+    req.firebaseEmail = decoded.email || '';
+    next();
+  } catch {
+    res.status(401).json({ error: 'Your session expired. Please sign in again.' });
+  }
+}
+
+async function requireCloudOwner(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const idToken = authHeader.slice(7).trim();
+    if (idToken) {
+      try {
+        const decoded = await adminAuth.verifyIdToken(idToken);
+        if (!decoded.email_verified) {
+          res.status(403).json({ error: 'Please verify your email address first.' });
+          return;
+        }
+        req.firebaseUid = decoded.uid;
+        req.firebaseEmail = decoded.email || '';
+        next();
+        return;
+      } catch {
+        res.status(401).json({ error: 'Your session expired. Please sign in again.' });
+        return;
+      }
+    }
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const rawToken = cookies[CLOUD_COOKIE_NAME];
+  if (!rawToken) {
+    res.status(401).json({ error: 'Please sign in to access your files.' });
+    return;
+  }
+  const tokenHash = hashToken(rawToken);
+  const row = db
+    .prepare(`SELECT owner_uid FROM cloud_sessions WHERE token_hash = ? AND expires_at > datetime('now')`)
+    .get(tokenHash) as { owner_uid: string } | undefined;
+  if (!row) {
+    clearCloudSessionCookie(req, res);
+    res.status(401).json({ error: 'Your file session expired. Please refresh.' });
+    return;
+  }
+  req.firebaseUid = row.owner_uid;
+  next();
 }
 
 function sanitizeUser(row: Record<string, unknown>): AuthUser {
@@ -661,7 +761,29 @@ const ALLOWED_MIME: Record<string, string> = {
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
-app.post('/api/uploads', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/auth/session', requireFirebaseAuth, (req: AuthedRequest, res: Response) => {
+  const token = generateSessionToken();
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400 * 1000).toISOString().replace('T', ' ').slice(0, 19);
+  db.prepare(`INSERT INTO cloud_sessions (token_hash, owner_uid, expires_at) VALUES (?, ?, ?)`).run(
+    hashToken(token),
+    req.firebaseUid!,
+    expiresAt
+  );
+  setCloudSessionCookie(req, res, token);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/cloud-logout', (req: Request, res: Response) => {
+  const cookies = parseCookies(req.headers.cookie);
+  const rawToken = cookies[CLOUD_COOKIE_NAME];
+  if (rawToken) {
+    db.prepare(`DELETE FROM cloud_sessions WHERE token_hash = ?`).run(hashToken(rawToken));
+  }
+  clearCloudSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+app.post('/api/uploads', requireCloudOwner, (req: AuthedRequest, res: Response) => {
   const schema = z.object({
     dataUrl: z.string().min(10),
     name: z.string().max(160).optional(),
@@ -694,9 +816,9 @@ app.post('/api/uploads', requireAuth, (req: AuthedRequest, res: Response) => {
   fs.writeFileSync(target, buf);
   const originalName = path.basename(parsed.data.name || filename).slice(0, 140);
   const category = String(parsed.data.category || 'General').slice(0, 50);
-  db.prepare(`INSERT INTO uploads (filename, user_id, original_name, mime_type, category) VALUES (?, ?, ?, ?, ?)`).run(
+  db.prepare(`INSERT INTO cloud_uploads (filename, owner_uid, original_name, mime_type, category) VALUES (?, ?, ?, ?, ?)`).run(
     filename,
-    req.user!.id,
+    req.firebaseUid!,
     originalName,
     mime,
     category
@@ -704,11 +826,11 @@ app.post('/api/uploads', requireAuth, (req: AuthedRequest, res: Response) => {
   res.status(201).json({ url: `/api/uploads/${filename}`, name: originalName, type: mime, category });
 });
 
-app.get('/api/uploads/:filename', requireAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/uploads/:filename', requireCloudOwner, (req: AuthedRequest, res: Response) => {
   const safeName = path.basename(req.params.filename);
   const row = db
-    .prepare(`SELECT mime_type, original_name FROM uploads WHERE filename = ? AND user_id = ?`)
-    .get(safeName, req.user!.id) as { mime_type: string; original_name: string } | undefined;
+    .prepare(`SELECT mime_type, original_name FROM cloud_uploads WHERE filename = ? AND owner_uid = ?`)
+    .get(safeName, req.firebaseUid!) as { mime_type: string; original_name: string } | undefined;
   if (!row) {
     res.status(404).json({ error: 'File not found.' });
     return;
@@ -1708,10 +1830,10 @@ app.delete('/api/self-care/:id', requireAuth, (req: AuthedRequest, res: Response
 });
 
 // ---------------- FILE VAULT ----------------
-app.get('/api/vault', requireAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/vault', requireCloudOwner, (req: AuthedRequest, res: Response) => {
   const rows = db
-    .prepare(`SELECT filename, original_name, mime_type, category, created_at FROM uploads WHERE user_id = ? ORDER BY created_at DESC`)
-    .all(req.user!.id) as Array<{ filename: string; original_name: string; mime_type: string; category: string; created_at: string }>;
+    .prepare(`SELECT filename, original_name, mime_type, category, created_at FROM cloud_uploads WHERE owner_uid = ? ORDER BY created_at DESC`)
+    .all(req.firebaseUid!) as Array<{ filename: string; original_name: string; mime_type: string; category: string; created_at: string }>;
   const files = rows.map((r) => {
     const resolved = path.resolve(UPLOADS_DIR, path.basename(r.filename));
     let sizeBytes = 0;
@@ -1727,16 +1849,18 @@ app.get('/api/vault', requireAuth, (req: AuthedRequest, res: Response) => {
   res.json({ files });
 });
 
-app.patch('/api/vault/:filename', requireAuth, (req: AuthedRequest, res: Response) => {
+app.patch('/api/vault/:filename', requireCloudOwner, (req: AuthedRequest, res: Response) => {
   const safeName = path.basename(req.params.filename);
   const category = String(req.body?.category || 'General').slice(0, 50);
-  db.prepare(`UPDATE uploads SET category = ? WHERE filename = ? AND user_id = ?`).run(category, safeName, req.user!.id);
+  db.prepare(`UPDATE cloud_uploads SET category = ? WHERE filename = ? AND owner_uid = ?`).run(category, safeName, req.firebaseUid!);
   res.json({ ok: true });
 });
 
-app.delete('/api/vault/:filename', requireAuth, (req: AuthedRequest, res: Response) => {
+app.delete('/api/vault/:filename', requireCloudOwner, (req: AuthedRequest, res: Response) => {
   const safeName = path.basename(req.params.filename);
-  const row = db.prepare(`SELECT filename FROM uploads WHERE filename = ? AND user_id = ?`).get(safeName, req.user!.id) as { filename: string } | undefined;
+  const row = db
+    .prepare(`SELECT filename FROM cloud_uploads WHERE filename = ? AND owner_uid = ?`)
+    .get(safeName, req.firebaseUid!) as { filename: string } | undefined;
   if (!row) {
     res.status(404).json({ error: 'File not found.' });
     return;
@@ -1745,7 +1869,7 @@ app.delete('/api/vault/:filename', requireAuth, (req: AuthedRequest, res: Respon
   if (resolved.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(resolved)) {
     fs.unlinkSync(resolved);
   }
-  db.prepare(`DELETE FROM uploads WHERE filename = ? AND user_id = ?`).run(safeName, req.user!.id);
+  db.prepare(`DELETE FROM cloud_uploads WHERE filename = ? AND owner_uid = ?`).run(safeName, req.firebaseUid!);
   res.json({ ok: true });
 });
 
@@ -1879,7 +2003,48 @@ app.post('/api/ai/chat', requireAuth, async (req: AuthedRequest, res: Response) 
   }
 });
 
-app.post('/api/ai/format-diary', requireAuth, async (req: AuthedRequest, res: Response) => {
+app.post('/api/ai/generate', requireFirebaseAuth, async (req: AuthedRequest, res: Response) => {
+  const schema = z.object({
+    message: z.string().trim().min(1).max(6000),
+    history: z
+      .array(
+        z.object({
+          role: z.enum(['user', 'assistant']),
+          content: z.string().max(8000),
+        })
+      )
+      .max(40)
+      .optional(),
+    extraContext: z.string().max(12000).optional(),
+    userName: z.string().max(80).optional(),
+    language: z.string().max(20).optional(),
+    persona: z.string().max(30).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please type a message for KISSUU AI.' });
+    return;
+  }
+  try {
+    const reply = await generateKissuuReply({
+      persona: {
+        userName: parsed.data.userName || 'Friend',
+        language: parsed.data.language || 'mixed',
+        persona: parsed.data.persona || 'bestie',
+      },
+      history: parsed.data.history || [],
+      userMessage: parsed.data.message,
+      extraContext: parsed.data.extraContext,
+      ollamaUrl: '',
+      ollamaModel: 'gemma3',
+    });
+    res.json({ text: reply.text, provider: reply.provider });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Unable to reach KISSUU AI right now.' });
+  }
+});
+
+app.post('/api/ai/format-diary', requireFirebaseAuth, async (req: AuthedRequest, res: Response) => {
   const rawText = String(req.body?.text || '').trim();
   if (!rawText) {
     res.status(400).json({ error: 'Please provide thoughts to turn into a diary entry.' });
@@ -1888,13 +2053,13 @@ app.post('/api/ai/format-diary', requireAuth, async (req: AuthedRequest, res: Re
   try {
     const entry = await generateStructuredDiary({
       persona: {
-        userName: req.user!.name,
-        language: req.user!.language,
-        persona: req.user!.ai_persona,
+        userName: String(req.body?.userName || 'Friend').slice(0, 80),
+        language: String(req.body?.language || 'mixed').slice(0, 20),
+        persona: String(req.body?.persona || 'bestie').slice(0, 30),
       },
       rawText,
-      ollamaUrl: req.user!.ollama_url,
-      ollamaModel: req.user!.ollama_model,
+      ollamaUrl: '',
+      ollamaModel: 'gemma3',
     });
     res.json({ draft: entry });
   } catch (err) {
@@ -1902,10 +2067,13 @@ app.post('/api/ai/format-diary', requireAuth, async (req: AuthedRequest, res: Re
   }
 });
 
-app.post('/api/ai/assist', requireAuth, async (req: AuthedRequest, res: Response) => {
+app.post('/api/ai/assist', requireFirebaseAuth, async (req: AuthedRequest, res: Response) => {
   const schema = z.object({
     prompt: z.string().trim().min(1).max(6000),
-    useMemory: z.boolean().optional(),
+    extraContext: z.string().max(12000).optional(),
+    userName: z.string().max(80).optional(),
+    language: z.string().max(20).optional(),
+    persona: z.string().max(30).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -1913,18 +2081,17 @@ app.post('/api/ai/assist', requireAuth, async (req: AuthedRequest, res: Response
     return;
   }
   try {
-    const extraContext = parsed.data.useMemory ? buildAuthorizedAIContext(req.user!.id) : undefined;
     const reply = await generateKissuuReply({
       persona: {
-        userName: req.user!.name,
-        language: req.user!.language,
-        persona: req.user!.ai_persona,
+        userName: parsed.data.userName || 'Friend',
+        language: parsed.data.language || 'mixed',
+        persona: parsed.data.persona || 'bestie',
       },
       history: [],
       userMessage: parsed.data.prompt,
-      extraContext,
-      ollamaUrl: req.user!.ollama_url,
-      ollamaModel: req.user!.ollama_model,
+      extraContext: parsed.data.extraContext,
+      ollamaUrl: '',
+      ollamaModel: 'gemma3',
     });
     res.json({ text: reply.text, provider: reply.provider });
   } catch (err) {

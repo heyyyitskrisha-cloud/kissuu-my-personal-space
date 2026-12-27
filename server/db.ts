@@ -288,6 +288,26 @@ ensureColumn('users', 'app_lock_enabled', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('users', 'ui_lang', "TEXT NOT NULL DEFAULT 'en'");
 ensureColumn('uploads', 'category', "TEXT NOT NULL DEFAULT 'General'");
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS cloud_uploads (
+    filename TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    original_name TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'General',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS cloud_sessions (
+    token_hash TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_cloud_uploads_owner ON cloud_uploads(owner_uid, created_at DESC);
+`);
+
 export function hashSecret(value: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(value, salt, 64).toString('hex');

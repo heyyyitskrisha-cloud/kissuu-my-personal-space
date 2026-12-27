@@ -60,8 +60,8 @@ export function FileVaultPage({ uiLang = 'en' }: { uiLang?: UILang }) {
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
             {isGu
-              ? 'તમારા મહત્વના PDF, નોટ્સ અને ફોટા સુરક્ષિત રાખો (મહત્તમ 8 MB).'
-              : 'Private storage for your important PDFs, notes, CSV sheets, and photos (up to 8 MB each).'}
+              ? 'તમારા ફોટા અને નાની PDF/નોટ્સ સુરક્ષિત રીતે cloud માં સાચવો (ફોટા auto-compress થાય છે; દસ્તાવેજ મહત્તમ 600 KB).'
+              : 'Private cloud storage for compressed photos and small PDF, TXT, or CSV files (up to 600 KB each on the free plan).'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

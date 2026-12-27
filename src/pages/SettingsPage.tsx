@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
-import { Camera, Download, Globe, KeyRound, Lock, LogOut, Trash2, Upload } from 'lucide-react';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { Camera, Download, Globe, Lock, LogOut, Mail, Trash2, Upload } from 'lucide-react';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { api } from '../lib/api';
+import { auth } from '../lib/firebase';
 import type { AIPersona, AccentTheme, LanguagePref, ThemeMode, UILang, UserProfile } from '../lib/types';
 
 export function SettingsPage({
@@ -22,16 +24,13 @@ export function SettingsPage({
   const [aiPersona, setAiPersona] = useState<AIPersona>(user.ai_persona);
   const [aiMemoryConsent, setAiMemoryConsent] = useState(Boolean(user.ai_memory_consent));
   const [notifyReminders, setNotifyReminders] = useState(Boolean(user.notify_reminders));
-  const [ollamaUrl, setOllamaUrl] = useState(user.ollama_url || '');
-  const [ollamaModel, setOllamaModel] = useState(user.ollama_model || 'gemma3');
   const [status, setStatus] = useState('');
   const [err, setErr] = useState('');
 
   const [uiLang, setUiLang] = useState<UILang>(user.ui_lang === 'gu' ? 'gu' : 'en');
   const [appLockPin, setAppLockPin] = useState('');
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [recoveryMsg, setRecoveryMsg] = useState('');
+  const [resetSending, setResetSending] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const avatarRef = useRef<HTMLInputElement>(null);
@@ -52,8 +51,6 @@ export function SettingsPage({
         ai_persona: aiPersona,
         ai_memory_consent: aiMemoryConsent,
         notify_reminders: notifyReminders,
-        ollama_url: ollamaUrl,
-        ollama_model: ollamaModel,
         ...(overrides?.avatar_url !== undefined ? { avatar_url: overrides.avatar_url } : {}),
       });
       onUserUpdated(res.user);
@@ -65,35 +62,64 @@ export function SettingsPage({
 
   const handleAvatar = async (file: File) => {
     try {
-      const up = await api.upload(file);
+      const up = await api.upload(file, '__avatar__');
       await saveProfile({ avatar_url: up.url });
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Avatar upload failed.');
     }
   };
 
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendPasswordReset = async () => {
     setStatus('');
     setErr('');
+    if (!user.email) {
+      setErr('No email address is linked to this account.');
+      return;
+    }
+    setResetSending(true);
     try {
-      await api.post('/api/profile/password', { currentPassword, newPassword });
-      setCurrentPassword('');
-      setNewPassword('');
-      setStatus('Password changed successfully.');
+      await sendPasswordResetEmail(auth, user.email);
+      setStatus(`Password reset link sent to ${user.email}. Check your inbox to set a new password.`);
     } catch (error) {
-      setErr(error instanceof Error ? error.message : 'Password change failed.');
+      setErr(error instanceof Error ? error.message : 'Could not send reset email.');
+    } finally {
+      setResetSending(false);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    setStatus('');
+    setErr('');
+    setExporting(true);
+    try {
+      const data = await api.get<Record<string, unknown>>('/api/backup/export');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kissuu-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatus('Cloud backup downloaded safely.');
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Could not export backup.');
+    } finally {
+      setExporting(false);
     }
   };
 
   const handleRestore = async (file: File) => {
+    setStatus('');
+    setErr('');
     try {
       const txt = await file.text();
       const parsed = JSON.parse(txt);
       const res = await api.post<{ restored: number }>('/api/backup/restore', parsed);
-      setStatus(`Restored ${res.restored} items from your backup.`);
+      setStatus(`Migrated / restored ${res.restored} items into your private Cloud Firestore space.`);
     } catch (error) {
-      setErr(error instanceof Error ? error.message : 'Backup restore failed.');
+      setErr(error instanceof Error ? error.message : 'Backup import failed.');
     }
   };
 
@@ -251,15 +277,10 @@ export function SettingsPage({
           </label>
         </div>
 
-        <div className="pt-3 border-t border-[var(--border-hairline)] space-y-2">
-          <p className="text-xs font-medium text-[var(--text-primary)]">Optional Local Ollama Server</p>
+        <div className="pt-3 border-t border-[var(--border-hairline)]">
           <p className="text-[11px] text-[var(--text-muted)]">
-            Leave blank to use the built-in server AI automatically. If running Ollama locally on your laptop, enter its local URL.
+            KISSUU AI runs securely on our server so your personal API keys are never exposed in the browser.
           </p>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <input value={ollamaUrl} onChange={(e) => setOllamaUrl(e.target.value)} placeholder="http://localhost:11434 (optional)" className="px-3 py-2 rounded-xl text-xs font-mono-data kissuu-input" />
-            <input value={ollamaModel} onChange={(e) => setOllamaModel(e.target.value)} placeholder="gemma3" className="px-3 py-2 rounded-xl text-xs font-mono-data kissuu-input" />
-          </div>
         </div>
 
         <div className="flex justify-end">
@@ -331,26 +352,27 @@ export function SettingsPage({
         </div>
       </section>
 
-      {/* Security & Backup */}
-      <section className="kissuu-card rounded-2xl p-6 space-y-5">
-        <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">Password & Recovery</h2>
-        <form onSubmit={handleChangePassword} className="grid sm:grid-cols-3 gap-3 items-end">
-          <input type="password" required placeholder="Current password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="px-3.5 py-2.5 rounded-xl text-xs kissuu-input" />
-          <input type="password" required minLength={8} placeholder="New (8+ chars, letters & numbers)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="px-3.5 py-2.5 rounded-xl text-xs kissuu-input" />
-          <button type="submit" className="kissuu-btn-secondary py-2.5 px-4 rounded-xl text-xs font-medium">Update Password</button>
-        </form>
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[var(--border-hairline)]">
+      {/* Security & Account Access */}
+      <section className="kissuu-card rounded-2xl p-6 space-y-4">
+        <div>
+          <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">Account Security & Password</h2>
+          <p className="text-xs text-[var(--text-muted)] mt-1">
+            Your login is managed securely by Firebase Authentication ({user.email}).
+            {user.uid && (
+              <span className="block font-mono-data text-[11px] mt-1">Account UID: {user.uid}</span>
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            onClick={async () => {
-              const r = await api.post<{ recoveryCode: string }>('/api/profile/recovery-code');
-              setRecoveryMsg(`New recovery code: ${r.recoveryCode} — keep it somewhere safe.`);
-            }}
-            className="kissuu-btn-secondary px-3.5 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5"
+            disabled={resetSending}
+            onClick={handleSendPasswordReset}
+            className="kissuu-btn-secondary px-4 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
           >
-            <KeyRound className="w-3.5 h-3.5" /> Generate New Recovery Code
+            <Mail className="w-3.5 h-3.5" />
+            {resetSending ? 'Sending link…' : 'Send Password Reset Email'}
           </button>
-          {recoveryMsg && <span className="text-xs font-mono-data text-[var(--accent)]">{recoveryMsg}</span>}
         </div>
       </section>
 
@@ -368,16 +390,23 @@ export function SettingsPage({
       </section>
 
       <section className="kissuu-card rounded-2xl p-6 space-y-4">
-        <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">Backup, Export & Account</h2>
+        <div>
+          <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">Cloud Backup, Migration & Account</h2>
+          <p className="text-xs text-[var(--text-muted)] mt-0.5">
+            Download a JSON backup of your Cloud Firestore data, or import a previous SQLite backup JSON safely into your account.
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <a href="/api/backup/export?includeFiles=1" className="kissuu-btn-primary px-4 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5">
-            <Download className="w-3.5 h-3.5" /> Complete Backup (Data + Files)
-          </a>
-          <a href="/api/backup/export" className="kissuu-btn-secondary px-4 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5">
-            <Download className="w-3.5 h-3.5" /> Data Only (JSON)
-          </a>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={handleExportBackup}
+            className="kissuu-btn-primary px-4 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+          >
+            <Download className="w-3.5 h-3.5" /> {exporting ? 'Exporting…' : 'Export Cloud Backup (JSON)'}
+          </button>
           <button type="button" onClick={() => restoreRef.current?.click()} className="kissuu-btn-secondary px-4 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5">
-            <Upload className="w-3.5 h-3.5" /> Restore Backup
+            <Upload className="w-3.5 h-3.5" /> Import / Migrate SQLite Backup (JSON)
           </button>
           <input ref={restoreRef} type="file" accept="application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleRestore(f); }} />
           <button type="button" onClick={onLogout} className="kissuu-btn-secondary px-4 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5">

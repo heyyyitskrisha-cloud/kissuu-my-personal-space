@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, sendEmailVerification, signOut, type User as FirebaseUser } from 'firebase/auth';
 import {
   BarChart3,
   BookOpen,
@@ -13,26 +14,34 @@ import {
   Home,
   Image,
   Lock,
+  LogOut,
   Mail,
   Menu,
   MessageCircle,
   Moon,
+  RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Smile,
   Sun,
   Target,
   Trash2,
+  UserX,
   X,
 } from 'lucide-react';
 import { AppLockScreen } from './components/AppLockScreen';
 import { AuthScreen } from './components/AuthScreen';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReminderWatcher } from './components/ReminderWatcher';
-import { api, clearOfflineCache } from './lib/api';
+import { api, clearCloudSessionCookie, clearOfflineCache, syncCloudSessionCookie } from './lib/api';
+import { MAIN_ADMIN_EMAIL, auth } from './lib/firebase';
+import { ensureUserProfile } from './lib/firestoreStore';
 import { navLabel, tr } from './lib/i18n';
 import type { NavPage, ThemeMode, UILang, UserProfile } from './lib/types';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DiaryPage } from './pages/DiaryPage';
@@ -51,7 +60,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { SelfCarePage } from './pages/SelfCarePage';
 import { SettingsPage } from './pages/SettingsPage';
 
-const NAV_ITEMS: Array<{ id: NavPage; icon: typeof Home }> = [
+const BASE_NAV_ITEMS: Array<{ id: NavPage; icon: typeof Home }> = [
   { id: 'dashboard', icon: Home },
   { id: 'diary', icon: BookOpen },
   { id: 'ai', icon: MessageCircle },
@@ -71,9 +80,14 @@ const NAV_ITEMS: Array<{ id: NavPage; icon: typeof Home }> = [
   { id: 'settings', icon: Settings },
 ];
 
-export default function App() {
+function KissuuShell() {
+  const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [bootLoading, setBootLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
+  const [verifyMsg, setVerifyMsg] = useState('');
+  const [verifyBusy, setVerifyBusy] = useState(false);
+
   const [page, setPage] = useState<NavPage>('dashboard');
   const [pageAction, setPageAction] = useState<string | undefined>(undefined);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -92,12 +106,40 @@ export default function App() {
     };
   }, []);
 
+  const hydrateUser = async (current: FirebaseUser | null) => {
+    setFbUser(current);
+    setAuthError('');
+    if (!current) {
+      setUser(null);
+      setAppUnlocked(false);
+      setBootLoading(false);
+      return;
+    }
+
+    if (!current.emailVerified) {
+      setUser(null);
+      setBootLoading(false);
+      return;
+    }
+
+    try {
+      await syncCloudSessionCookie();
+      const profile = await ensureUserProfile();
+      setUser(profile);
+      if (!profile.app_lock_enabled) setAppUnlocked(true);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to load your profile.');
+      setUser(null);
+    } finally {
+      setBootLoading(false);
+    }
+  };
+
   useEffect(() => {
-    api
-      .get<{ user: UserProfile | null }>('/api/auth/me')
-      .then((res) => setUser(res.user))
-      .catch(() => setUser(null))
-      .finally(() => setBootLoading(false));
+    const unsub = onAuthStateChanged(auth, (current) => {
+      void hydrateUser(current);
+    });
+    return () => unsub();
   }, []);
 
   // Sync theme and accent color to <html>
@@ -120,7 +162,19 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
+  const isMainAdmin = Boolean(user && user.role === 'admin' && user.email === MAIN_ADMIN_EMAIL);
+
+  const navItems = useMemo(() => {
+    if (!isMainAdmin) return BASE_NAV_ITEMS;
+    return [
+      ...BASE_NAV_ITEMS.slice(0, -1),
+      { id: 'admin' as NavPage, icon: ShieldCheck },
+      BASE_NAV_ITEMS[BASE_NAV_ITEMS.length - 1],
+    ];
+  }, [isMainAdmin]);
+
   const navigate = (nextPage: NavPage, action?: string) => {
+    if (nextPage === 'admin' && !isMainAdmin) return;
     setPage(nextPage);
     setPageAction(action);
     setSidebarOpen(false);
@@ -152,15 +206,50 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    await clearCloudSessionCookie();
     try {
-      await api.post('/api/auth/logout');
+      await signOut(auth);
     } catch {
-      // Ignore error during sign out
+      // Ignore sign out error
     }
     clearOfflineCache();
     setAppUnlocked(false);
     setUser(null);
+    setFbUser(null);
     setPage('dashboard');
+  };
+
+  const handleResendVerification = async () => {
+    if (!auth.currentUser) return;
+    setVerifyBusy(true);
+    setVerifyMsg('');
+    try {
+      await sendEmailVerification(auth.currentUser);
+      setVerifyMsg('Verification email sent! Please check your inbox and spam folder.');
+    } catch (err) {
+      setVerifyMsg(err instanceof Error ? err.message : 'Could not resend verification email right now.');
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    if (!auth.currentUser) return;
+    setVerifyBusy(true);
+    setVerifyMsg('');
+    try {
+      await auth.currentUser.reload();
+      if (auth.currentUser.emailVerified) {
+        setBootLoading(true);
+        await hydrateUser(auth.currentUser);
+      } else {
+        setVerifyMsg('Still waiting for email verification. Please click the link we sent to your inbox.');
+      }
+    } catch (err) {
+      setVerifyMsg(err instanceof Error ? err.message : 'Unable to refresh verification status.');
+    } finally {
+      setVerifyBusy(false);
+    }
   };
 
   if (bootLoading) {
@@ -174,14 +263,107 @@ export default function App() {
     );
   }
 
-  if (!user) {
+  if (!fbUser) {
+    return <AuthScreen />;
+  }
+
+  if (!fbUser.emailVerified) {
     return (
-      <AuthScreen
-        onAuthenticated={(u) => {
-          setAppUnlocked(true);
-          setUser(u);
-        }}
-      />
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-canvas)]">
+        <div className="w-full max-w-md kissuu-card rounded-2xl p-8 space-y-5 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] mx-auto flex items-center justify-center">
+            <Mail className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">Verify your email</h1>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              We sent a verification link to <strong>{fbUser.email}</strong>. Click the link in your inbox to unlock your private KISSUU diary.
+            </p>
+          </div>
+          {verifyMsg && (
+            <div className="text-xs px-3.5 py-2.5 rounded-xl bg-[var(--accent-soft)] text-[var(--text-primary)]">
+              {verifyMsg}
+            </div>
+          )}
+          <div className="space-y-2.5 pt-1">
+            <button
+              type="button"
+              disabled={verifyBusy}
+              onClick={handleRefreshVerification}
+              className="w-full kissuu-btn-primary py-2.5 px-4 rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${verifyBusy ? 'animate-spin' : ''}`} />
+              I&apos;ve Verified — Continue
+            </button>
+            <button
+              type="button"
+              disabled={verifyBusy}
+              onClick={handleResendVerification}
+              className="w-full kissuu-btn-secondary py-2.5 px-4 rounded-xl text-xs font-medium disabled:opacity-60"
+            >
+              Resend Verification Email
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 pt-1"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (authError || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-canvas)]">
+        <div className="w-full max-w-md kissuu-card rounded-2xl p-8 space-y-4 text-center">
+          <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">Could not load your space</h1>
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed break-words">
+            {authError || 'Please try signing in again.'}
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setBootLoading(true);
+                void hydrateUser(fbUser);
+              }}
+              className="kissuu-btn-primary px-4 py-2 rounded-xl text-xs font-medium"
+            >
+              Retry
+            </button>
+            <button type="button" onClick={handleLogout} className="kissuu-btn-secondary px-4 py-2 rounded-xl text-xs">
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (user.status === 'disabled') {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-canvas)]">
+        <div className="w-full max-w-md kissuu-card rounded-2xl p-8 space-y-4 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#fcebed] dark:bg-[#3a2024] text-[#8c3242] dark:text-[#f2aab6] mx-auto flex items-center justify-center">
+            <UserX className="w-6 h-6" />
+          </div>
+          <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">Account Disabled</h1>
+          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            Your account ({user.email}) is currently disabled by the site administrator. Please reach out to the owner if you believe this is a mistake.
+          </p>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="kissuu-btn-secondary px-5 py-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Sign Out
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -190,7 +372,7 @@ export default function App() {
   }
 
   const uiLang: UILang = user.ui_lang === 'gu' ? 'gu' : 'en';
-  const currentNav = NAV_ITEMS.find((n) => n.id === page) ?? NAV_ITEMS[0];
+  const currentNav = navItems.find((n) => n.id === page) ?? navItems[0];
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex">
@@ -235,7 +417,7 @@ export default function App() {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = page === item.id;
             return (
@@ -352,6 +534,7 @@ export default function App() {
           {page === 'vault' && <FileVaultPage uiLang={uiLang} />}
           {page === 'recycle' && <RecycleBinPage uiLang={uiLang} />}
           {page === 'reports' && <ReportsPage user={user} />}
+          {page === 'admin' && isMainAdmin && <AdminDashboardPage user={user} />}
           {page === 'settings' && (
             <SettingsPage user={user} onUserUpdated={setUser} onLogout={handleLogout} />
           )}
@@ -373,5 +556,13 @@ export default function App() {
       <ReminderWatcher enabled={Boolean(user.notify_reminders)} />
       <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} onNavigate={navigate} />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <KissuuShell />
+    </ErrorBoundary>
   );
 }

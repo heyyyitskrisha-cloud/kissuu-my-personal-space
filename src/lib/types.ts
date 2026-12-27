@@ -21,15 +21,20 @@ export type NavPage =
   | 'vault'
   | 'recycle'
   | 'reports'
+  | 'admin'
   | 'settings';
 
 export interface UserProfile {
   id: number;
+  uid?: string;
   email: string;
   name: string;
   bio: string;
   location: string;
   avatar_url: string;
+  role?: 'user' | 'admin';
+  status?: 'active' | 'disabled';
+  emailVerified?: boolean;
   theme: ThemeMode;
   accent: AccentTheme;
   language: LanguagePref;
@@ -42,6 +47,16 @@ export interface UserProfile {
   app_lock_enabled: number;
   has_app_lock: boolean;
   created_at: string;
+}
+
+export interface AdminUserRow {
+  uid: string;
+  name: string;
+  email: string;
+  role: 'user' | 'admin';
+  status: 'active' | 'disabled';
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AttachmentItem {

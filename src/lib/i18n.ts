@@ -18,6 +18,7 @@ export const NAV_LABELS: Record<UILang, Record<NavPage, string>> = {
     vault: 'File Vault',
     recycle: 'Recycle Bin',
     reports: 'Life Progress',
+    admin: 'Admin Dashboard',
     settings: 'Settings',
   },
   gu: {
@@ -37,6 +38,7 @@ export const NAV_LABELS: Record<UILang, Record<NavPage, string>> = {
     vault: 'ફાઇલ વોલ્ટ',
     recycle: 'રીસાયકલ બિન',
     reports: 'જીવન પ્રગતિ',
+    admin: 'એડમિન ડેશબોર્ડ',
     settings: 'સેટિંગ્સ',
   },
 };

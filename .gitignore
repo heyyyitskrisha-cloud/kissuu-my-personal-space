@@ -8,3 +8,4 @@ coverage/
 !.env.example
 data/
 dev-dist/
+kissuu-sqlite-migration-backup.json

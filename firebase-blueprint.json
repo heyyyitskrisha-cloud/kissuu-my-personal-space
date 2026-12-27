@@ -1,0 +1,76 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted marker document designating the single bootstrapped Main Admin account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Account metadata and UI preferences for each registered KISSUU user. Readable by owner or Main Admin (metadata only).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "location": { "type": "string", "maxLength": 100 },
+        "avatar_url": { "type": "string", "maxLength": 32000 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "accent": { "type": "string", "enum": ["blush", "terracotta", "sage", "espresso", "lavender", "peach", "beige"] },
+        "language": { "type": "string", "enum": ["en", "gu", "hi", "mixed"] },
+        "ui_lang": { "type": "string", "enum": ["en", "gu"] },
+        "ai_persona": { "type": "string", "enum": ["bestie", "mentor", "calm"] },
+        "notify_reminders": { "type": "number" },
+        "ai_memory_consent": { "type": "number" },
+        "app_lock_enabled": { "type": "number" },
+        "app_lock_salt": { "type": "string", "maxLength": 64 },
+        "app_lock_digest": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "role", "status", "createdAt", "updatedAt"]
+    },
+    "UserRecord": {
+      "title": "UserRecord",
+      "description": "Strict owner-only private user document (diary entries, office logs, office notes, tasks, events, moods, memories, goals, habits, personal notes, future letters, self-care logs, recycle bin, AI conversations, vault files).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "maxLength": 80 },
+        "dateKey": { "type": "string", "maxLength": 20 },
+        "isFavorite": { "type": "boolean" },
+        "isPinned": { "type": "boolean" },
+        "isLocked": { "type": "boolean" },
+        "data": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "recordType", "data", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Bootstrapped single Main Admin account marker."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user account metadata and preferences. Admin can list/read metadata and toggle status or delete; private user content is strictly excluded."
+    },
+    "/users/{userId}/records/{recordId}": {
+      "schema": { "$ref": "#/entities/UserRecord" },
+      "description": "Strictly private user records (diary, notes, office logs/notes, tasks, events, moods, memories, goals, habits, future letters, self-care, recycle bin, AI conversations). Owner-only; Admin cannot read or write."
+    }
+  }
+}

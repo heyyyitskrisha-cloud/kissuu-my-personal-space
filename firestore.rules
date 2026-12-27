@@ -1,0 +1,204 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Hardened Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isVerified() && request.auth.token.email == 'heyyyitskrisha@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdminEmail()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isActiveUser(userId) {
+      return isOwner(userId)
+        && exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.status == 'active';
+    }
+
+    function isValidAdminRecord(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid is string && data.uid == adminUid && data.uid.size() <= 128
+        && data.email is string && data.email == 'heyyyitskrisha@gmail.com' && data.email.size() <= 150
+        && data.createdAt == request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'name', 'bio', 'location', 'avatar_url',
+          'role', 'status', 'theme', 'accent', 'language', 'ui_lang',
+          'ai_persona', 'notify_reminders', 'ai_memory_consent',
+          'app_lock_enabled', 'app_lock_salt', 'app_lock_digest',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.role is string && data.role in ['user', 'admin']
+        && data.status is string && data.status in ['active', 'disabled']
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 400))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 100))
+        && (!('avatar_url' in data) || (data.avatar_url is string && data.avatar_url.size() <= 32000))
+        && (!('theme' in data) || (data.theme is string && data.theme in ['light', 'dark']))
+        && (!('accent' in data) || (data.accent is string && data.accent in ['blush', 'terracotta', 'sage', 'espresso', 'lavender', 'peach', 'beige']))
+        && (!('language' in data) || (data.language is string && data.language in ['en', 'gu', 'hi', 'mixed']))
+        && (!('ui_lang' in data) || (data.ui_lang is string && data.ui_lang in ['en', 'gu']))
+        && (!('ai_persona' in data) || (data.ai_persona is string && data.ai_persona in ['bestie', 'mentor', 'calm']))
+        && (!('notify_reminders' in data) || (data.notify_reminders is number && (data.notify_reminders == 0 || data.notify_reminders == 1)))
+        && (!('ai_memory_consent' in data) || (data.ai_memory_consent is number && (data.ai_memory_consent == 0 || data.ai_memory_consent == 1)))
+        && (!('app_lock_enabled' in data) || (data.app_lock_enabled is number && (data.app_lock_enabled == 0 || data.app_lock_enabled == 1)))
+        && (!('app_lock_salt' in data) || (data.app_lock_salt is string && data.app_lock_salt.size() <= 64))
+        && (!('app_lock_digest' in data) || (data.app_lock_digest is string && data.app_lock_digest.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'recordType', 'data', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'recordType', 'title', 'category', 'dateKey',
+          'isFavorite', 'isPinned', 'isLocked', 'data', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.recordType is string && data.recordType in [
+          'diary', 'office_log', 'office_note', 'task', 'event',
+          'mood', 'memory', 'goal', 'habit', 'habit_log',
+          'note', 'future_letter', 'self_care', 'recycle_bin',
+          'ai_conversation', 'ai_message', 'vault_file'
+        ]
+        && (!('title' in data) || (data.title is string && data.title.size() <= 240))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 80))
+        && (!('dateKey' in data) || (data.dateKey is string && data.dateKey.size() <= 20))
+        && (!('isFavorite' in data) || data.isFavorite is bool)
+        && (!('isPinned' in data) || data.isPinned is bool)
+        && (!('isLocked' in data) || data.isLocked is bool)
+        && data.data is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- Single Bootstrapped Main Admin Marker ----------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isBootstrappedAdminEmail());
+      allow list: if false;
+      allow create: if isValidId(adminUid)
+        && isBootstrappedAdminEmail()
+        && request.auth.uid == adminUid
+        && isValidAdminRecord(incoming(), adminUid);
+      allow update, delete: if false;
+    }
+
+    // ---------- User Account Metadata (Owner or Admin Metadata-Only) ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Registration: NEVER allow public creation with role == 'admin' unless bootstrapped verified owner email
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().role == 'user'
+          || (incoming().role == 'admin' && isBootstrappedAdminEmail())
+        );
+
+      // Updates split into strict action tiers:
+      // 1) Owner updates own profile/preferences (NEVER role, status, uid, email, createdAt)
+      // 2) Main Admin toggles user account status (active/disabled) ONLY
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'bio', 'location', 'avatar_url', 'theme', 'accent',
+              'language', 'ui_lang', 'ai_persona', 'notify_reminders',
+              'ai_memory_consent', 'app_lock_enabled', 'app_lock_salt',
+              'app_lock_digest', 'updatedAt'
+            ])
+          )
+          || (
+            isAdmin()
+            && existing().uid != request.auth.uid
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      // Owner can delete own account profile; Main Admin can delete non-admin user profiles
+      allow delete: if isValidId(userId) && (
+        isOwner(userId)
+        || (isAdmin() && existing().role != 'admin')
+      );
+
+      // ---------- Strictly Private User Records (OWNER ONLY — Admin DENIED) ----------
+      match /records/{recordId} {
+        allow get: if isValidId(userId) && isValidId(recordId) && isActiveUser(userId);
+        allow list: if isValidId(userId) && isActiveUser(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(recordId)
+          && isActiveUser(userId)
+          && isValidUserRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(recordId)
+          && isActiveUser(userId)
+          && isValidUserRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().recordType == existing().recordType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'dateKey', 'isFavorite', 'isPinned', 'isLocked', 'data', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(recordId) && isActiveUser(userId);
+      }
+    }
+  }
+}
