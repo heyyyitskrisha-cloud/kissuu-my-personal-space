@@ -5,7 +5,6 @@ import {
   Calendar,
   Check,
   FileText,
-  MessageCircle,
   Plus,
 } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -113,14 +112,6 @@ export function DashboardPage({
             >
               <FileText className="w-3.5 h-3.5" />
               Quick Note
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('ai')}
-              className="bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] px-4 py-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              KISSUU AI
             </button>
           </div>
         </div>

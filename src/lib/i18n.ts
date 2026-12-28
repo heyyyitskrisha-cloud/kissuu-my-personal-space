@@ -4,7 +4,6 @@ export const NAV_LABELS: Record<UILang, Record<NavPage, string>> = {
   en: {
     dashboard: 'Dashboard',
     diary: 'My Diary',
-    ai: 'KISSUU AI',
     office: 'Office Diary',
     planner: 'Daily Planner',
     calendar: 'Calendar',
@@ -24,7 +23,6 @@ export const NAV_LABELS: Record<UILang, Record<NavPage, string>> = {
   gu: {
     dashboard: 'ડેશબોર્ડ',
     diary: 'મારી ડાયરી',
-    ai: 'KISSUU AI',
     office: 'ઓફિસ ડાયરી',
     planner: 'દૈનિક પ્લાનર',
     calendar: 'કેલેન્ડર',

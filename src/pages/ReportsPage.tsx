@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Download, Printer, Wand2 } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { RichText } from '../components/RichText';
 import { api } from '../lib/api';
 import { formatReadableDate } from '../lib/constants';
 import type { GoalItem, UserProfile } from '../lib/types';
@@ -27,29 +26,10 @@ interface ReportSummary {
 export function ReportsPage({ user }: { user: UserProfile }) {
   const [period, setPeriod] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [report, setReport] = useState<ReportSummary | null>(null);
-  const [aiReflection, setAiReflection] = useState('');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiErr, setAiErr] = useState('');
 
   useEffect(() => {
     api.get<ReportSummary>(`/api/reports/summary?period=${period}`).then(setReport);
   }, [period]);
-
-  const generateAIReflection = async () => {
-    setAiLoading(true);
-    setAiErr('');
-    try {
-      const res = await api.post<{ text: string }>('/api/ai/assist', {
-        prompt: `Write a thoughtful, encouraging ${period} reflection report for ${user.name} based on her saved diary entries, moods, tasks, habits, and goals. Include: highlights, emotional tone, office/skill growth, and 3 gentle priorities for next ${period === 'daily' ? 'day' : period === 'weekly' ? 'week' : 'month'}.`,
-        useMemory: true,
-      });
-      setAiReflection(res.text);
-    } catch (err) {
-      setAiErr(err instanceof Error ? err.message : 'Unable to generate report.');
-    } finally {
-      setAiLoading(false);
-    }
-  };
 
   const exportPDF = () => {
     if (!report) return;
@@ -74,15 +54,6 @@ export function ReportsPage({ user }: { user: UserProfile }) {
         y += 6;
       });
       y += 6;
-    }
-
-    if (aiReflection) {
-      doc.setFontSize(13);
-      doc.text('KISSUU AI Reflection', 18, y);
-      y += 8;
-      doc.setFontSize(10);
-      const lines = doc.splitTextToSize(aiReflection.replace(/[*_#]/g, ''), 172);
-      doc.text(lines.slice(0, 32), 18, y);
     }
 
     doc.save(`kissuu-${period}-report-${report.endDate}.pdf`);
@@ -110,9 +81,6 @@ export function ReportsPage({ user }: { user: UserProfile }) {
               </button>
             ))}
           </div>
-          <button type="button" onClick={generateAIReflection} disabled={aiLoading} className="kissuu-btn-secondary px-3.5 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60">
-            <Wand2 className="w-3.5 h-3.5 text-[var(--accent)]" /> {aiLoading ? 'Writing…' : 'AI Reflection'}
-          </button>
           <button type="button" onClick={exportPDF} className="kissuu-btn-primary px-3.5 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5">
             <Download className="w-3.5 h-3.5" /> Export PDF
           </button>
@@ -126,8 +94,6 @@ export function ReportsPage({ user }: { user: UserProfile }) {
           </button>
         </div>
       </div>
-
-      {aiErr && <p className="text-xs text-[#a2524c]">{aiErr}</p>}
 
       {report && (
         <>
@@ -171,13 +137,6 @@ export function ReportsPage({ user }: { user: UserProfile }) {
               <p className="font-display text-3xl font-semibold tabular-nums text-[var(--text-primary)] mt-1">{report.selfCareCount ?? 0}</p>
             </div>
           </div>
-
-          {aiReflection && (
-            <section className="kissuu-subtle rounded-2xl p-6 space-y-2">
-              <p className="text-xs font-medium text-[var(--accent)] capitalize">KISSUU AI {period} Reflection</p>
-              <RichText content={aiReflection} />
-            </section>
-          )}
 
           <div className="grid lg:grid-cols-2 gap-6">
             <section className="kissuu-card rounded-2xl p-6 space-y-3">

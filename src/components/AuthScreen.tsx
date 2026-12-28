@@ -127,7 +127,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn?: () => void }) {
             Every quiet moment, office lesson, and dream deserves a home.
           </h2>
           <p className="text-sm text-[#f2e8df]/85 leading-relaxed max-w-md">
-            Keep your private diary, daily planner, office notebook, mood reflections, photo memories, and conversations with KISSUU AI safely synced to your own private cloud space.
+            Keep your private diary, daily planner, office notebook, mood reflections, photo memories, and self-care notes safely synced to your own private cloud space.
           </p>
         </div>
       </div>

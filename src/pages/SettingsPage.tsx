@@ -4,7 +4,7 @@ import { Camera, Download, Globe, Lock, LogOut, Mail, Trash2, Upload } from 'luc
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { api } from '../lib/api';
 import { auth } from '../lib/firebase';
-import type { AIPersona, AccentTheme, LanguagePref, ThemeMode, UILang, UserProfile } from '../lib/types';
+import type { AccentTheme, LanguagePref, ThemeMode, UILang, UserProfile } from '../lib/types';
 
 export function SettingsPage({
   user,
@@ -21,8 +21,6 @@ export function SettingsPage({
   const [theme, setTheme] = useState<ThemeMode>(user.theme);
   const [accent, setAccent] = useState<AccentTheme>(user.accent);
   const [language, setLanguage] = useState<LanguagePref>(user.language);
-  const [aiPersona, setAiPersona] = useState<AIPersona>(user.ai_persona);
-  const [aiMemoryConsent, setAiMemoryConsent] = useState(Boolean(user.ai_memory_consent));
   const [notifyReminders, setNotifyReminders] = useState(Boolean(user.notify_reminders));
   const [status, setStatus] = useState('');
   const [err, setErr] = useState('');
@@ -48,8 +46,6 @@ export function SettingsPage({
         accent: overrides?.accent ?? accent,
         language,
         ui_lang: overrides?.ui_lang ?? uiLang,
-        ai_persona: aiPersona,
-        ai_memory_consent: aiMemoryConsent,
         notify_reminders: notifyReminders,
         ...(overrides?.avatar_url !== undefined ? { avatar_url: overrides.avatar_url } : {}),
       });
@@ -244,43 +240,23 @@ export function SettingsPage({
         </div>
       </section>
 
-      {/* AI & Preferences */}
+      {/* Language & Preferences */}
       <section className="kissuu-card rounded-2xl p-6 space-y-4">
-        <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">KISSUU AI & Language</h2>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label className="text-xs text-[var(--text-muted)]">Preferred Language</label>
-            <select value={language} onChange={(e) => setLanguage(e.target.value as LanguagePref)} className="w-full px-3 py-2.5 rounded-xl text-xs kissuu-input">
-              <option value="mixed">English + Gujarati + Hindi (Mixed)</option>
-              <option value="en">English</option>
-              <option value="gu">Gujarati</option>
-              <option value="hi">Hindi</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-xs text-[var(--text-muted)]">AI Personality</label>
-            <select value={aiPersona} onChange={(e) => setAiPersona(e.target.value as AIPersona)} className="w-full px-3 py-2.5 rounded-xl text-xs kissuu-input">
-              <option value="bestie">Warm Best Friend</option>
-              <option value="mentor">Supportive Mentor</option>
-              <option value="calm">Calm & Mindful Guide</option>
-            </select>
-          </div>
+        <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">Language & Preferences</h2>
+        <div className="space-y-1 max-w-sm">
+          <label className="text-xs text-[var(--text-muted)]">Preferred Writing Language</label>
+          <select value={language} onChange={(e) => setLanguage(e.target.value as LanguagePref)} className="w-full px-3 py-2.5 rounded-xl text-xs kissuu-input">
+            <option value="mixed">English + Gujarati + Hindi (Mixed)</option>
+            <option value="en">English</option>
+            <option value="gu">Gujarati</option>
+            <option value="hi">Hindi</option>
+          </select>
         </div>
         <div className="space-y-2.5 text-xs text-[var(--text-secondary)]">
-          <label className="flex items-center gap-2.5 cursor-pointer">
-            <input type="checkbox" checked={aiMemoryConsent} onChange={(e) => setAiMemoryConsent(e.target.checked)} className="accent-[var(--accent)]" />
-            <span>Allow KISSUU AI to read my unlocked diary entries, moods, tasks & goals by default</span>
-          </label>
           <label className="flex items-center gap-2.5 cursor-pointer">
             <input type="checkbox" checked={notifyReminders} onChange={(e) => setNotifyReminders(e.target.checked)} className="accent-[var(--accent)]" />
             <span>Show gentle daily reminder prompts on my dashboard</span>
           </label>
-        </div>
-
-        <div className="pt-3 border-t border-[var(--border-hairline)]">
-          <p className="text-[11px] text-[var(--text-muted)]">
-            KISSUU AI runs securely on our server so your personal API keys are never exposed in the browser.
-          </p>
         </div>
 
         <div className="flex justify-end">
@@ -421,7 +397,7 @@ export function SettingsPage({
             </button>
           ) : (
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-xs text-[#a2524c]">This removes all diary entries, photos, notes & chats permanently.</span>
+              <span className="text-xs text-[#a2524c]">This removes all diary entries, photos, memories & notes permanently.</span>
               <button
                 type="button"
                 onClick={async () => {

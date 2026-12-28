@@ -1,6 +1,6 @@
 {
   "name": "KISSUU – My Personal Space",
-  "description": "Your private digital diary, office notebook, planner, mood tracker, memories gallery, and AI companion KISSUU AI.",
+  "description": "Your private digital diary, office notebook, planner, mood tracker, memories gallery, goals, habits, and personal sanctuary.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

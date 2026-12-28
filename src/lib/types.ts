@@ -7,7 +7,6 @@ export type AIPersona = 'bestie' | 'mentor' | 'calm';
 export type NavPage =
   | 'dashboard'
   | 'diary'
-  | 'ai'
   | 'office'
   | 'planner'
   | 'calendar'

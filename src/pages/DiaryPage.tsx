@@ -17,7 +17,6 @@ import {
   Trash2,
   Underline,
   Unlock,
-  Wand2,
 } from 'lucide-react';
 import { RichText } from '../components/RichText';
 import { VoiceInputButton } from '../components/VoiceInputButton';
@@ -55,7 +54,6 @@ export function DiaryPage({ initialAction }: { initialAction?: string }) {
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [previewMode, setPreviewMode] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  const [aiLoading, setAiLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const [unlockModal, setUnlockModal] = useState<DiaryEntry | null>(null);
@@ -238,35 +236,6 @@ export function DiaryPage({ initialAction }: { initialAction?: string }) {
       setAttachments((prev) => [...prev, uploaded]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Upload failed.');
-    }
-  };
-
-  const polishWithAI = async () => {
-    if (!content.trim() && !title.trim()) {
-      setErrorMsg('Write a few thoughts first, then let KISSUU AI polish them.');
-      return;
-    }
-    setAiLoading(true);
-    setErrorMsg('');
-    try {
-      const res = await api.post<{ draft: { title: string; subtitle: string; content: string; category: string; mood: string; tags: string } }>(
-        '/api/ai/format-diary',
-        { text: `${title ? title + '\n' : ''}${content}` }
-      );
-      setTitle(res.draft.title);
-      setSubtitle(res.draft.subtitle);
-      setContent(res.draft.content);
-      if (DIARY_CATEGORIES.includes(res.draft.category as (typeof DIARY_CATEGORIES)[number])) {
-        setCategory(res.draft.category);
-      }
-      if (MOOD_OPTIONS.some((m) => m.name === res.draft.mood)) {
-        setMood(res.draft.mood);
-      }
-      setTags(res.draft.tags);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'AI polish failed.');
-    } finally {
-      setAiLoading(false);
     }
   };
 
@@ -453,7 +422,7 @@ export function DiaryPage({ initialAction }: { initialAction?: string }) {
                 Select an entry or start a fresh page
               </h2>
               <p className="text-sm text-[var(--text-muted)] max-w-sm mx-auto">
-                Format your thoughts, attach photos, dictate in English/Gujarati/Hindi, or ask KISSUU AI to turn rough notes into a warm diary entry.
+                Format your thoughts, attach photos, or dictate in English, Gujarati, or Hindi.
               </p>
               <button type="button" onClick={startNewEntry} className="kissuu-btn-primary px-5 py-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5">
                 <Plus className="w-4 h-4" /> Write New Entry
@@ -599,7 +568,7 @@ export function DiaryPage({ initialAction }: { initialAction?: string }) {
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
                   rows={12}
-                  placeholder="Write freely in English, Gujarati, Hindi, or mixed Gujlish… KISSUU AI can also polish your rough thoughts into a diary page."
+                  placeholder="Write freely in English, Gujarati, Hindi, or mixed Gujlish…"
                   className="w-full resize-y bg-transparent text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none min-h-[260px]"
                 />
               )}
@@ -642,16 +611,7 @@ export function DiaryPage({ initialAction }: { initialAction?: string }) {
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={polishWithAI}
-                  disabled={aiLoading}
-                  className="kissuu-btn-secondary px-4 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
-                >
-                  <Wand2 className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  {aiLoading ? 'Polishing with KISSUU AI…' : 'Turn into Diary with KISSUU AI'}
-                </button>
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => saveEntry(false)}

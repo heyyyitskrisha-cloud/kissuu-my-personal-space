@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Plus, Trash2, Wand2 } from 'lucide-react';
+import { Check, Plus, Trash2 } from 'lucide-react';
 import { RichText } from '../components/RichText';
 import { api } from '../lib/api';
 import { GOAL_CATEGORIES, formatReadableDate } from '../lib/constants';
@@ -11,8 +11,6 @@ export function GoalsPage() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ title: '', category: 'Personal Growth', description: '', target_date: '' });
   const [newMilestone, setNewMilestone] = useState<Record<number, string>>({});
-  const [aiBusyId, setAiBusyId] = useState<number | null>(null);
-  const [aiErr, setAiErr] = useState('');
 
   const load = async () => {
     const res = await api.get<{ goals: GoalItem[] }>('/api/goals');
@@ -47,22 +45,6 @@ export function GoalsPage() {
     await api.put(`/api/goals/${g.id}`, { milestones: updated });
     setNewMilestone((prev) => ({ ...prev, [g.id]: '' }));
     load();
-  };
-
-  const askAIForGoal = async (g: GoalItem) => {
-    setAiBusyId(g.id);
-    setAiErr('');
-    try {
-      const res = await api.post<{ text: string }>('/api/ai/assist', {
-        prompt: `Give me 4 gentle, practical, small weekly steps to achieve my goal: "${g.title}" (${g.category}). Details: ${g.description || 'none'}. Target date: ${g.target_date || 'flexible'}.`,
-      });
-      await api.put(`/api/goals/${g.id}`, { ai_suggestions: res.text });
-      load();
-    } catch (err) {
-      setAiErr(err instanceof Error ? err.message : 'AI request failed.');
-    } finally {
-      setAiBusyId(null);
-    }
   };
 
   const visible = goals.filter((g) => filterCat === 'All' || g.category === filterCat);
@@ -111,8 +93,6 @@ export function GoalsPage() {
           </button>
         ))}
       </div>
-
-      {aiErr && <p className="text-xs text-[#a2524c]">{aiErr}</p>}
 
       <div className="grid lg:grid-cols-2 gap-5">
         {visible.length === 0 ? (
@@ -178,22 +158,10 @@ export function GoalsPage() {
 
               {g.ai_suggestions && (
                 <div className="p-4 rounded-xl bg-[var(--bg-subtle)] space-y-1">
-                  <p className="text-[11px] font-medium text-[var(--accent)]">KISSUU AI Action Steps</p>
+                  <p className="text-[11px] font-medium text-[var(--accent)]">Saved Action Steps</p>
                   <RichText content={g.ai_suggestions} className="text-[13px]" />
                 </div>
               )}
-
-              <div className="pt-1 mt-auto">
-                <button
-                  type="button"
-                  disabled={aiBusyId === g.id}
-                  onClick={() => askAIForGoal(g)}
-                  className="kissuu-btn-secondary px-3.5 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
-                >
-                  <Wand2 className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  {aiBusyId === g.id ? 'Thinking…' : 'Get AI Suggestions'}
-                </button>
-              </div>
             </article>
           ))
         )}

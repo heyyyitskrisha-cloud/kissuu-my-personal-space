@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Briefcase, Copy, Heart, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
-import { RichText } from '../components/RichText';
+import { Briefcase, Copy, Heart, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { OFFICE_SECTIONS, formatReadableDate, todayISO } from '../lib/constants';
 import type { OfficeLog, OfficeNote } from '../lib/types';
 
 export function OfficeDiaryPage() {
-  const [tab, setTab] = useState<'logs' | 'notes' | 'progress' | 'ai'>('logs');
+  const [tab, setTab] = useState<'logs' | 'notes' | 'progress'>('logs');
   const [logs, setLogs] = useState<OfficeLog[]>([]);
   const [notes, setNotes] = useState<OfficeNote[]>([]);
   const [sectionFilter, setSectionFilter] = useState('All');
@@ -37,12 +36,6 @@ export function OfficeDiaryPage() {
     content: '',
     category: 'Excel',
   });
-
-  // AI helper
-  const [aiPrompt, setAiPrompt] = useState('');
-  const [aiResult, setAiResult] = useState('');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiErr, setAiErr] = useState('');
 
   const loadAll = async () => {
     const [lRes, nRes] = await Promise.all([
@@ -135,23 +128,6 @@ export function OfficeDiaryPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const askOfficeAI = async (preset?: string) => {
-    const prompt = (preset ?? aiPrompt).trim();
-    if (!prompt) return;
-    setAiLoading(true);
-    setAiErr('');
-    try {
-      const res = await api.post<{ text: string }>('/api/ai/assist', {
-        prompt: `Office work & computer learning request: ${prompt}`,
-      });
-      setAiResult(res.text);
-    } catch (err) {
-      setAiErr(err instanceof Error ? err.message : 'Unable to reach KISSUU AI.');
-    } finally {
-      setAiLoading(false);
-    }
-  };
-
   const filteredNotes = notes.filter((n) => sectionFilter === 'All' || n.section === sectionFilter);
 
   return (
@@ -167,7 +143,6 @@ export function OfficeDiaryPage() {
               ['logs', 'Daily Work Log'],
               ['notes', 'Learning & Formulas'],
               ['progress', 'Work Progress'],
-              ['ai', 'AI Work Helper'],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -412,60 +387,6 @@ export function OfficeDiaryPage() {
               </ul>
             )}
           </div>
-        </div>
-      )}
-
-      {tab === 'ai' && (
-        <div className="kissuu-card rounded-2xl p-6 space-y-4">
-          <div className="space-y-1">
-            <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">Smart Office Assistant</h2>
-            <p className="text-xs text-[var(--text-muted)]">Ask KISSUU AI to explain Excel formulas, improve work emails, or break down senior instructions.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {[
-              'Explain IF and COUNTIFS in Excel with simple office examples',
-              'Polish a polite email saying I completed the data entry sheet and attached it',
-              'List the top 10 Excel keyboard shortcuts for faster data entry',
-            ].map((q) => (
-              <button key={q} type="button" onClick={() => { setAiPrompt(q); askOfficeAI(q); }} className="kissuu-btn-secondary px-3 py-1.5 rounded-lg text-xs">
-                {q}
-              </button>
-            ))}
-          </div>
-          <textarea
-            rows={4}
-            value={aiPrompt}
-            onChange={(e) => setAiPrompt(e.target.value)}
-            placeholder="Paste an Excel formula, office instruction, or draft email…"
-            className="w-full px-3.5 py-2.5 rounded-xl text-sm kissuu-input"
-          />
-          <button type="button" disabled={aiLoading} onClick={() => askOfficeAI()} className="kissuu-btn-primary px-4 py-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60">
-            <Wand2 className="w-3.5 h-3.5" /> {aiLoading ? 'Working…' : 'Ask KISSUU AI'}
-          </button>
-          {aiErr && <p className="text-xs text-[#a2524c]">{aiErr}</p>}
-          {aiResult && (
-            <div className="p-5 rounded-xl bg-[var(--bg-subtle)] space-y-2">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-[var(--text-muted)]">KISSUU AI Response</p>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await api.post('/api/office/notes', {
-                      section: 'Computer Learning',
-                      title: aiPrompt.slice(0, 60) || 'Saved AI office answer',
-                      content: aiResult,
-                    });
-                    loadAll();
-                    setTab('notes');
-                  }}
-                  className="text-xs text-[var(--accent)] hover:underline"
-                >
-                  Save to Learning Notes
-                </button>
-              </div>
-              <RichText content={aiResult} />
-            </div>
-          )}
         </div>
       )}
     </div>

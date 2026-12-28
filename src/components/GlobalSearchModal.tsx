@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Briefcase, Calendar, CheckSquare, FileText, Image, MessageCircle, Search, Target, X } from 'lucide-react';
+import { BookOpen, Briefcase, Calendar, CheckSquare, FileText, Image, Search, Target, X } from 'lucide-react';
 import { api } from '../lib/api';
 import type { NavPage, SearchResults } from '../lib/types';
 
@@ -27,7 +27,7 @@ export function GlobalSearchModal({
   const [query, setQuery] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [filter, setFilter] = useState<'all' | 'diary' | 'office' | 'tasks' | 'memories' | 'goals' | 'notes' | 'ai'>('all');
+  const [filter, setFilter] = useState<'all' | 'diary' | 'office' | 'tasks' | 'memories' | 'goals' | 'notes'>('all');
   const [results, setResults] = useState<SearchResults>(EMPTY);
   const [loading, setLoading] = useState(false);
 
@@ -80,8 +80,7 @@ export function GlobalSearchModal({
     results.events.length +
     results.memories.length +
     results.goals.length +
-    results.notes.length +
-    results.aiMessages.length;
+    results.notes.length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-14 px-4 bg-[#1c1410]/45 backdrop-blur-xs" onClick={onClose}>
@@ -95,7 +94,7 @@ export function GlobalSearchModal({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search diary, office notes, Excel formulas, memories, tasks, AI chats…"
+            placeholder="Search diary, office notes, Excel formulas, memories, tasks & notes…"
             className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           <button
@@ -130,7 +129,6 @@ export function GlobalSearchModal({
               ['memories', 'Memories'],
               ['goals', 'Goals'],
               ['notes', 'Notes'],
-              ['ai', 'KISSUU AI'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -255,20 +253,6 @@ export function GlobalSearchModal({
                     <button key={n.id} onClick={() => go('notes')} className="w-full text-left px-3 py-2 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors">
                       <p className="text-sm font-medium text-[var(--text-primary)]">{n.title}</p>
                       <p className="text-xs text-[var(--text-muted)]">{n.section}</p>
-                    </button>
-                  ))}
-                </section>
-              )}
-
-              {(filter === 'all' || filter === 'ai') && results.aiMessages.length > 0 && (
-                <section className="space-y-1.5">
-                  <p className="text-xs font-medium text-[var(--text-muted)] flex items-center gap-1.5">
-                    <MessageCircle className="w-3.5 h-3.5" /> KISSUU AI Conversations
-                  </p>
-                  {results.aiMessages.map((m) => (
-                    <button key={m.id} onClick={() => go('ai')} className="w-full text-left px-3 py-2 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors">
-                      <p className="text-xs text-[var(--text-muted)]">{m.conversation_title}</p>
-                      <p className="text-sm text-[var(--text-primary)] line-clamp-2">{m.content}</p>
                     </button>
                   ))}
                 </section>

@@ -17,7 +17,6 @@ import {
   LogOut,
   Mail,
   Menu,
-  MessageCircle,
   Moon,
   RefreshCw,
   Search,
@@ -49,7 +48,6 @@ import { FileVaultPage } from './pages/FileVaultPage';
 import { FutureLettersPage } from './pages/FutureLettersPage';
 import { GoalsPage } from './pages/GoalsPage';
 import { HabitsPage } from './pages/HabitsPage';
-import { KissuuAIPage } from './pages/KissuuAIPage';
 import { MemoriesPage } from './pages/MemoriesPage';
 import { MoodPage } from './pages/MoodPage';
 import { NotesPage } from './pages/NotesPage';
@@ -63,7 +61,6 @@ import { SettingsPage } from './pages/SettingsPage';
 const BASE_NAV_ITEMS: Array<{ id: NavPage; icon: typeof Home }> = [
   { id: 'dashboard', icon: Home },
   { id: 'diary', icon: BookOpen },
-  { id: 'ai', icon: MessageCircle },
   { id: 'office', icon: Briefcase },
   { id: 'planner', icon: CheckSquare },
   { id: 'calendar', icon: Calendar },
@@ -539,7 +536,6 @@ function KissuuShell() {
         <main className="flex-1 w-full max-w-[1240px] mx-auto px-4 sm:px-8 py-6 sm:py-8">
           {page === 'dashboard' && <DashboardPage user={user} onNavigate={navigate} />}
           {page === 'diary' && <DiaryPage initialAction={pageAction} />}
-          {page === 'ai' && <KissuuAIPage user={user} />}
           {page === 'office' && <OfficeDiaryPage />}
           {page === 'planner' && <PlannerPage />}
           {page === 'calendar' && <CalendarPage />}
